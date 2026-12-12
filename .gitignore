@@ -1,0 +1,4 @@
+*.app/
+.DS_Store
+*.csv
+graphify-out/
