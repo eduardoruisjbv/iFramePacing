@@ -12,3 +12,19 @@ let spike = Stats(frames.filter { $0.index != 5 }, rate: 60)!
 precondition(spike.late == 1 && spike.jitter > 1)
 precondition(Stats([], rate: 60) == nil)
 print("Timing checks passed")
+var gaps = frames
+gaps[10] = Sample(index: 10, skipped: 2, target: 0, submitted: 0, presented: 0)
+let missed = Stats(gaps, rate: 60)!
+precondition(missed.skipped == 2 && missed.missing == 1 && missed.late == 1)
+precondition(abs(missed.worst - 1000 / 30) < 1e-7 && missed.low < stable.low)
+precondition(Stats(Array(frames.reversed()), rate: 60) == nil)
+precondition(Stats(frames, rate: 0) == nil)
+let queued = frames.map {
+  Sample(index: $0.index, target: 0, submitted: $0.presented - 0.008, presented: $0.presented)
+}
+precondition(abs(Stats(queued, rate: 60)!.queueMedian! - 8) < 1e-7)
+print("Missing, skipped, tail latency, ordering and queue checks passed")
+precondition(validationIssue(frames, expected: 121) == nil)
+precondition(validationIssue(gaps, expected: 121) != nil)
+precondition(validationIssue(Array(frames.reversed()), expected: 121) != nil)
+precondition(validationIssue([], expected: 600) != nil)
