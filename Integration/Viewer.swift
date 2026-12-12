@@ -162,6 +162,19 @@ final class Viewer: NSObject, NSApplicationDelegate, SCContentSharingPickerObser
     labelWithString: "Choose one window. Preview only · no audio, recording or network.")
   let button = NSButton()
   let rate = NSPopUpButton()
+  let source = NSPopUpButton()
+  var game: GameSource? { GameSource.allCases.first { $0.rawValue == source.titleOfSelectedItem } }
+  var watch: Task<Void, Never>?
+  var boundPID: pid_t?
+  var boundWindow: CGWindowID?
+  @objc func sourceChanged() {
+    button.title = game == nil ? "Choose window…" : "Start auto preview"
+    info.stringValue =
+      game == nil
+      ? "Choose one window. Preview only."
+      : "Start before the match, then switch to the fullscreen game. The launcher is ignored."
+    UserDefaults.standard.set(source.titleOfSelectedItem, forKey: "source")
+  }
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 960, height: 624),
     styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -178,10 +191,17 @@ final class Viewer: NSObject, NSApplicationDelegate, SCContentSharingPickerObser
     button.target = self
     button.action = #selector(toggle)
     rate.addItems(withTitles: ["60 FPS", "30 FPS", "120 FPS"])
+    source.addItems(withTitles: GameSource.allCases.map(\.rawValue) + ["Manual window"])
+    source.target = self
+    source.action = #selector(sourceChanged)
+    if let last = UserDefaults.standard.string(forKey: "source") {
+      source.selectItem(withTitle: last)
+    }
+    sourceChanged()
     let note = NSTextField(
-      labelWithString: "Changes preview timing only. Play in the original window.")
+      labelWithString: "Preview only · play in the game.")
     note.textColor = .secondaryLabelColor
-    let bar = NSStackView(views: [button, rate, note])
+    let bar = NSStackView(views: [source, button, rate, note])
     bar.spacing = 14
     for view in [bar, canvas, info] {
       view.translatesAutoresizingMaskIntoConstraints = false
@@ -216,8 +236,14 @@ final class Viewer: NSObject, NSApplicationDelegate, SCContentSharingPickerObser
       picker.isActive = true
     }
     window.center()
-    window.makeKeyAndOrderFront(nil)
-    NSApp.activate(ignoringOtherApps: true)
+    if GameSource.allCases.contains(where: {
+      $0.bundleID == NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    }) {
+      window.orderBack(nil)
+    } else {
+      window.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+    }
     if CommandLine.arguments.contains("--self-test") { test() }
   }
   private var fixture: NSWindow?
@@ -263,25 +289,95 @@ final class Viewer: NSObject, NSApplicationDelegate, SCContentSharingPickerObser
     }
   }
   @objc func toggle() {
-    if stream != nil {
+    if stream != nil || watch != nil {
       stop("Stopped. No window is being captured.")
       return
     }
-    picker.present(using: .window)
+    guard let game else {
+      picker.present(using: .window)
+      return
+    }
+    guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+      info.stringValue =
+        "Allow iFrameView in Privacy & Security → Screen & System Audio Recording, then reopen it."
+      return
+    }
+    source.isEnabled = false
+    rate.isEnabled = false
+    button.title = "Stop waiting"
+    info.stringValue = "Waiting for " + game.rawValue + " to be in front…"
+    watch = Task { @MainActor [weak self] in
+      var lastCount = 0
+      var stale = 0
+      while !Task.isCancelled, let self {
+        let app = NSWorkspace.shared.frontmostApplication
+        if let pid = self.boundPID, !game.processes.contains(pid) {
+          self.stop("Game process exited. Start again for the next session.")
+          return
+        }
+        if app?.bundleIdentifier == game.bundleID {
+          let count = self.output?.inputCount ?? 0
+          stale = count == lastCount ? stale + 1 : 0
+          lastCount = count
+          if self.stream == nil || stale >= 3 {
+            do {
+              let match = try await game.resolve()
+              guard !Task.isCancelled else { return }
+              if let w = match, w.isOnScreen, let pid = w.owningApplication?.processID,
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+              {
+                if self.boundWindow != w.windowID || stale >= 6 {
+                  self.boundPID = pid
+                  self.boundWindow = w.windowID
+                  self.begin(SCContentFilter(desktopIndependentWindow: w))
+                  self.window.title = "iFrameView · " + game.rawValue + " · PID " + String(pid)
+                  stale = 0
+                  lastCount = 0
+                }
+              } else if self.stream == nil {
+                self.info.stringValue = "Waiting for the game window…"
+              }
+            } catch {
+              if !Task.isCancelled { self.stop(error.localizedDescription) }
+              return
+            }
+          }
+        } else if self.stream != nil {
+          let total = self.output?.inputCount ?? 0
+          self.resetStream()
+          self.boundWindow = nil
+          self.info.stringValue =
+            "Paused · \(total) samples received. Switch back to " + game.rawValue + " to resume."
+          self.button.title = "Stop waiting"
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+      }
+    }
   }
   func stop(_ reason: String) {
+    watch?.cancel()
+    watch = nil
+    boundPID = nil
+    boundWindow = nil
+    resetStream()
+    window.title = "iFrameView · External presentation"
+    source.isEnabled = true
+    sourceChanged()
+    rate.isEnabled = true
+    info.stringValue = reason
+  }
+  func resetStream() {
     session = UUID()
     output?.stop()
     output = nil
     stream?.stopCapture(completionHandler: { _ in })
     stream = nil
     canvas.isHidden = true
-    button.title = "Choose window…"
-    rate.isEnabled = true
-    info.stringValue = reason
   }
   func begin(_ filter: SCContentFilter) {
-    stop("Starting preview…")
+    resetStream()
+    source.isEnabled = false
+    info.stringValue = "Starting preview…"
     let ticket = session
     let fps = [60, 30, 120][rate.indexOfSelectedItem]
     let worker = Output(
@@ -335,7 +431,7 @@ final class Viewer: NSObject, NSApplicationDelegate, SCContentSharingPickerObser
   }
   func contentSharingPicker(
     _ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?
-  ) { DispatchQueue.main.async { self.begin(filter) } }
+  ) { DispatchQueue.main.async { if self.watch == nil { self.begin(filter) } } }
   func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {}
   func contentSharingPickerStartDidFailWithError(_ error: Error) {
     DispatchQueue.main.async { self.stop(error.localizedDescription) }

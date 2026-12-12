@@ -34,7 +34,9 @@ Keep layer sync enabled. Use one presentation call per drawable. Use a fresh pac
 ## External window test
 
 1. Open **Window preview…** in iFramePacing. Keep both windows visible, preferably on separate displays.
-2. Select the output target and press **Choose window…**. Use the macOS picker to select only the desired window. Start with a replay or a practice session in windowed mode. Keep focus and input on the original window.
+2. For fullscreen play choose **League of Legends** or **World of Warcraft**, then **Start auto preview**. macOS may request Screen & System Audio Recording access. Grant access to the viewer in System Settings and reopen it if prompted. Start a practice match or switch back to the game. The viewer waits for the foreground game process, ignores the launcher, and selects a matching game window by process ID and bundle identifier. The process ID is resolved at runtime. No need to leave fullscreen. Switching away pauses the stream. When the process exits, arm the next session manually.
+
+   For other sources choose **Manual window** and press **Choose window…** to use the macOS picker instead. Keep focus and input on the original window.
 3. Compare **output FPS**, **repeats**, **skipped**, **missing** and **median age**. Press **Stop preview** to release the stream.
 
 This is a local preview. It does not change the source game's frame rate, read game memory, change game files, automate controls or forward input. No audio, microphone, recording, file upload or network access. ScreenCaptureKit supplies the user-selected window as BGRA samples up to 1920 × 1080. The viewer keeps the newest sample and scales it into a 1280 × 720 render target. Protected, hidden or minimized sources may be unavailable. This path consumes additional resources.

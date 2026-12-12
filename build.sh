@@ -23,7 +23,7 @@ xcrun actool Pulse.icon --compile "$app/Contents/Resources" --app-icon Pulse --p
 helper="$app/Contents/Helpers/iFrameView.app"
 mkdir -p "$helper/Contents/MacOS"
 sed 's/iFramePacing/iFrameView/g;/CFBundleIcon/d' "$app/Contents/Info.plist" > "$helper/Contents/Info.plist"
-swiftc -parse-as-library -O -I "$stage" "$stage/Kit.o" Integration/Viewer.swift -o "$helper/Contents/MacOS/iFrameView"
+swiftc -parse-as-library -O -I "$stage" "$stage/Kit.o" Integration/GameSource.swift Integration/Viewer.swift -o "$helper/Contents/MacOS/iFrameView"
 codesign --force -s - "$helper"
 swiftc -O -I "$stage" "$stage/Kit.o" App.swift Timing.swift Renderer.swift -o "$app/Contents/MacOS/iFramePacing"
 codesign --force -s - "$app"
