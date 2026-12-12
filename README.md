@@ -2,6 +2,8 @@
 
 A small macOS lab for measuring Metal presentation intervals. Compare three scheduling strategies in a self-contained animation, inspect the last 180 intervals and export raw timestamps as CSV. The moving bars and orbiting marker are drawn by a Metal shader.
 
+**[Integration guide and review notes](Integration/README.md)** · FramePacingKit is a Swift package for cooperating renderers. The **Window preview…** button launches iFrameView, a separate app that schedules a local copy of a user-selected window. It adds delay and does not control the source renderer.
+
 This experiment controls only its own CAMetalLayer. It does not attach to games, change game files, request account credentials or send data anywhere. It is independent of Riot Games and Blizzard. No approval or performance improvement in a game is implied.
 
 ## Run locally

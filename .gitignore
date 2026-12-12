@@ -2,3 +2,5 @@
 .DS_Store
 *.csv
 graphify-out/
+.build/
+.swiftpm/

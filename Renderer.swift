@@ -1,4 +1,5 @@
 import AppKit
+import FramePacingKit
 import Metal
 import QuartzCore
 
@@ -74,26 +75,18 @@ final class Renderer: @unchecked Sendable {
     let count = rate * (seconds + 1)
     let book = Book()
     var last = start
-    var anchored = false
+    let aligned = AlignedPacer(fps: rate, start: start)
     for i in 0..<count {
       if cancelled { break }
       autoreleasepool {
-        // Anchor once during warm-up. Never chase individual late frames.
-        if mode == .aligned && !anchored, let anchor = book.anchor {
-          cadence = Cadence(start: anchor, period: period)
-          anchored = true
-        }
         let previousSlot = cadence.slot
+        let plan = mode == .aligned ? aligned.next(variableLoad: variable) : nil
         let deadline =
-          mode == .relative
-          ? last + period : cadence.reserve(now: CACurrentMediaTime() + min(period * 0.2, 0.001))
-        let skipped = max(0, cadence.slot - previousSlot - 1)
-        let wake: Double
-        switch mode {
-        case .relative: wake = deadline
-        case .scheduled: wake = deadline - period * 0.82
-        case .aligned: wake = deadline - period * (variable ? 0.90 : 0.48)
-        }
+          plan?.deadline
+          ?? (mode == .relative
+            ? last + period : cadence.reserve(now: CACurrentMediaTime() + min(period * 0.2, 0.001)))
+        let skipped = plan?.skipped ?? max(0, cadence.slot - previousSlot - 1)
+        let wake = plan?.wake ?? (mode == .scheduled ? deadline - period * 0.82 : deadline)
         if i >= rate { book.expect(i - rate, deadline, skipped) }
         let delay = wake - CACurrentMediaTime()
         if delay > 0 { mach_wait_until(UInt64(wake * ticksPerSecond)) }
@@ -126,12 +119,11 @@ final class Renderer: @unchecked Sendable {
               presented: d.presentedTime)
             book.finish(sample)
           }
-        } else if mode == .aligned && !anchored {
-          drawable.addPresentedHandler { d in book.note(d.presentedTime)
-          }
         }
-        if mode != .relative {
-          cmd.present(drawable, atTime: mode == .aligned ? deadline - period * 0.21 : deadline)
+        if let plan {
+          aligned.present(drawable, on: cmd, plan: plan)
+        } else if mode == .scheduled {
+          cmd.present(drawable, atTime: deadline)
         } else {
           cmd.present(drawable)
         }
@@ -149,9 +141,6 @@ private final class Book: @unchecked Sendable {
   let group = DispatchGroup()
   private let lock = NSLock()
   private var frames = [Int: Sample]()
-  private var first: Double?
-  var anchor: Double? { lock.withLock { first } }
-  func note(_ stamp: Double) { lock.withLock { if stamp > 0 && first == nil { first = stamp } } }
   func expect(_ i: Int, _ target: Double, _ skipped: Int) {
     lock.withLock {
       frames[i] = Sample(index: i, skipped: skipped, target: target, submitted: 0, presented: 0)

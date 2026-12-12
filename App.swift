@@ -132,6 +132,12 @@ struct Dashboard: View {
       HStack {
         Label("iFramePacing", systemImage: "waveform.path.ecg").font(.title.bold())
         Spacer()
+        Button("Window preview…") {
+          let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/iFrameView.app")
+          NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+            if let error { DispatchQueue.main.async { lab.message = error.localizedDescription } }
+          }
+        }.disabled(lab.running)
         Button("Export CSV…") { lab.export() }.disabled(lab.running || lab.data.isEmpty)
         Button(lab.running ? "Stop" : "Compare") {
           if lab.running { lab.stop() } else { lab.begin() }

@@ -1,4 +1,5 @@
 import Foundation
+import FramePacingKit
 
 var clock = Cadence(start: 1, period: 1 / 60)
 for i in 1...3600 { precondition(abs(clock.reserve(now: 1) - (1 + Double(i) / 60)) < 1e-8) }
@@ -28,3 +29,9 @@ precondition(validationIssue(frames, expected: 121) == nil)
 precondition(validationIssue(gaps, expected: 121) != nil)
 precondition(validationIssue(Array(frames.reversed()), expected: 121) != nil)
 precondition(validationIssue([], expected: 600) != nil)
+let pacer = AlignedPacer(fps: 60, start: 1)
+let first = pacer.next(at: 1)
+precondition(abs(first.deadline - 1 - 1 / 60) < 0.000001 && first.wake < first.presentation)
+let delayed = pacer.next(at: 1.08)
+precondition(delayed.skipped == 3 && delayed.deadline > 1.08)
+print("FramePacingKit checks passed")
